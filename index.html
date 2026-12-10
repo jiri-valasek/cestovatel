@@ -1,0 +1,742 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1"><style>:root{color-scheme:light}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cestovatel</title>
+<meta name="claude:search" content="Výuková aplikace pro hodinu informatiky na 1. stupni ZŠ o cestách v grafu. Žák nejdřív odhaduje délku náhodně zvýrazněných tras na mapě měst, pak se mu odemkne klikací mapa, na které hledá všech pět cest z Lipova do Rokytné, a nakonec plní čtyři výzvy včetně objížďky kolem zavřeného města. Podobá se zjednodušenému plánovači trasy nebo logické hře s mapou.">
+<style>
+/* Plán: krokovaný průvodce — pruh kroků nahoře, pod ním jedna karta s mapou a úkolem. */
+:root{
+  --bg:#f2f5f9; --panel:#fff; --ink:#21295c; --muted:#5a6276; --faint:#8a93a8; --line:#d3d9e4;
+  --node:#1c7293; --node-dark:#0f4e66; --edge:#8a96ab; --accent:#e8743b;
+  --good:#1e7a54; --good-bg:#e4f3ec; --bad:#b04a3a; --bad-bg:#fbeae6; --tint:#eef3f7; --closed:#aeb7c4;
+  --land:#edf1e3; --les:#b4cda2; --voda:#a6cde0; --vrch:#d8cfbd; --vrch-l:#b6aa93; --terink:#6d7b5f;
+  --head:'Outfit',system-ui,-apple-system,'Segoe UI',sans-serif;
+  --body:'Figtree',system-ui,-apple-system,'Segoe UI',sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#141a2e; --panel:#1c2340; --ink:#eef2fb; --muted:#a3adc4; --faint:#7b86a0; --line:#2e3756;
+  --node:#2a8fb0; --node-dark:#8fd4e8; --edge:#6c7899; --accent:#ff9459;
+  --good:#5fd3a0; --good-bg:#17382c; --bad:#ff8a73; --bad-bg:#3a1f1c; --tint:#232c4c; --closed:#4a5470;
+  --land:#1d2538; --les:#2b4434; --voda:#1e3e51; --vrch:#333c52; --vrch-l:#47506a; --terink:#92a186;
+  color-scheme:dark;
+}}
+:root[data-theme="dark"]{
+  --bg:#141a2e; --panel:#1c2340; --ink:#eef2fb; --muted:#a3adc4; --faint:#7b86a0; --line:#2e3756;
+  --node:#2a8fb0; --node-dark:#8fd4e8; --edge:#6c7899; --accent:#ff9459;
+  --good:#5fd3a0; --good-bg:#17382c; --bad:#ff8a73; --bad-bg:#3a1f1c; --tint:#232c4c; --closed:#4a5470;
+  --land:#1d2538; --les:#2b4434; --voda:#1e3e51; --vrch:#333c52; --vrch-l:#47506a; --terink:#92a186;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--body);font-size:16px;line-height:1.5;padding:18px 16px 40px}
+button{font-family:inherit;cursor:pointer}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800&family=Figtree:wght@400;600;700&display=swap">
+</head>
+<body>
+
+<style>
+.wrap{max-width:1000px;margin:0 auto}
+.top{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.top h1{font-family:var(--head);font-size:26px;font-weight:800;margin:0;letter-spacing:-.01em}
+.top p{margin:0;color:var(--muted);font-size:14px}
+</style>
+<div class="wrap">
+  <header class="top">
+    <h1>Cestovatel</h1>
+    <p>Mapa měst, čísla na silnicích jsou kilometry.</p>
+  </header>
+
+<style>
+.steps{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+.stp{border:1.5px solid var(--line);background:var(--panel);color:var(--muted);border-radius:999px;
+  padding:7px 14px;font-family:var(--head);font-size:13px;font-weight:600;display:flex;gap:7px;align-items:center}
+.stp:hover:not(:disabled){border-color:var(--node);color:var(--ink)}
+.stp .n{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;
+  background:var(--line);color:var(--muted);font-size:12px;font-weight:700}
+.stp.on{background:var(--node);border-color:var(--node);color:#fff}
+.stp.on .n{background:rgba(255,255,255,.28);color:#fff}
+.stp.done .n{background:var(--good);color:#fff}
+.stp:disabled{opacity:.5;cursor:not-allowed}
+.stp:disabled .n::after{content:'\1F512';font-size:10px}
+.stp:disabled .n{font-size:0}
+</style>
+  <nav class="steps" id="steps" aria-label="Kroky hodiny"></nav>
+
+<style>
+.card{background:var(--panel);border:1.5px solid var(--line);border-radius:14px;padding:16px;margin-bottom:12px}
+.card h2{font-family:var(--head);font-size:19px;margin:0 0 4px}
+.card .lead{margin:0 0 12px;color:var(--muted);font-size:14.5px}
+.split{display:grid;grid-template-columns:1fr 330px;gap:14px;align-items:start}
+@media (max-width:760px){.split{grid-template-columns:1fr}}
+.mapbox{background:var(--panel);border:1.5px solid var(--line);border-radius:14px;padding:4px;min-width:0}
+svg.map{display:block;width:100%;height:auto;touch-action:manipulation}
+.edge{stroke:var(--edge);stroke-width:5;stroke-linecap:round}
+.edge.used{stroke:var(--accent);stroke-width:9}
+.edge.dead{stroke:var(--closed);stroke-width:4;stroke-dasharray:9 7}
+.ebg{fill:var(--panel);stroke:var(--line);stroke-width:1.5;rx:5}
+.ebg.used{stroke:var(--accent)}
+.elabel{fill:var(--muted);font-size:13px;font-weight:700;font-family:var(--body)}
+.elabel.used{fill:var(--accent)}
+.elabel.dead{fill:var(--closed)}
+.city ellipse{fill:var(--node);stroke:var(--node-dark);stroke-width:2.5}
+.city.reach ellipse{stroke:var(--accent);stroke-width:4}
+.city.inpath ellipse{fill:var(--accent);stroke:var(--accent)}
+.city.closed ellipse{fill:var(--closed);stroke:var(--closed)}
+.city text{fill:#fff;font-size:14px;font-weight:700;font-family:var(--head);text-anchor:middle;dominant-baseline:central;pointer-events:none}
+.city .flag{fill:var(--muted);font-size:12px;font-weight:700;text-anchor:middle;font-family:var(--head)}
+.city .flag.closedtag{fill:var(--bad)}
+.city.hot{cursor:pointer}
+@media (prefers-reduced-motion:no-preference){.city ellipse,.edge{transition:fill .15s,stroke .15s,stroke-width .15s}}
+.ter-land{fill:var(--land)}
+.ter-les{fill:var(--les)}
+.ter-voda{fill:var(--voda)}
+.ter-reka{fill:none;stroke:var(--voda);stroke-width:5;stroke-linecap:round}
+.ter-vrch{fill:var(--vrch);stroke:var(--vrch-l);stroke-width:1.5;stroke-linejoin:round}
+.ter-name{fill:var(--terink);font-family:var(--body);font-size:12.5px;font-style:italic;text-anchor:middle}
+.road{fill:none;stroke:var(--edge);stroke-width:6;stroke-linecap:round}
+.road.used{stroke:var(--accent);stroke-width:10}
+.dot{fill:var(--ink);stroke:var(--land);stroke-width:3.5}
+.dot.on{fill:var(--accent)}
+.tname{fill:var(--ink);font-family:var(--head);font-size:15px;font-weight:700;text-anchor:middle;
+  paint-order:stroke;stroke:var(--land);stroke-width:4.5;stroke-linejoin:round}
+.scale{stroke:var(--ink);stroke-width:2.5;fill:none}
+.scaletx{fill:var(--muted);font-family:var(--body);font-size:12px;font-weight:600}
+.toggle{display:inline-flex;gap:4px;background:var(--bg);border:1.5px solid var(--line);
+  border-radius:999px;padding:4px;margin-bottom:10px}
+.tg{border:0;background:none;color:var(--muted);border-radius:999px;padding:6px 15px;
+  font-family:var(--head);font-size:13.5px;font-weight:600}
+.tg.on{background:var(--node);color:#fff}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.two ul{margin:0;padding-left:17px;font-size:13px;line-height:1.65;color:var(--muted)}
+.two h4{font-family:var(--head);font-size:12px;letter-spacing:.07em;text-transform:uppercase;margin:0 0 5px}
+</style>
+
+<style>
+.side{display:flex;flex-direction:column;gap:10px;min-width:0}
+.box{background:var(--panel);border:1.5px solid var(--line);border-radius:12px;padding:12px 14px}
+.box.hi{background:var(--tint);border-color:var(--accent)}
+.box h3{font-family:var(--head);font-size:12px;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);margin:0 0 8px}
+.box.hi h3{color:var(--accent)}
+.ask{font-family:var(--head);font-size:17px;font-weight:700;margin:0 0 10px;line-height:1.35}
+.guessrow{display:flex;gap:8px}
+input[type=number]{flex:1;min-width:0;font-family:var(--head);font-size:20px;font-weight:700;color:var(--ink);
+  background:var(--bg);border:1.5px solid var(--line);border-radius:10px;padding:9px 12px;text-align:center}
+input[type=number]:focus{border-color:var(--accent);outline:none}
+.go{border:0;background:var(--accent);color:#fff;border-radius:10px;padding:10px 18px;
+  font-family:var(--head);font-weight:700;font-size:15px;white-space:nowrap}
+.go:hover{filter:brightness(1.07)}
+.go.quiet{background:var(--node)}
+.go:disabled{opacity:.45;cursor:default;filter:none}
+.btn{border:1.5px solid var(--line);background:var(--panel);color:var(--muted);border-radius:10px;
+  padding:9px 14px;font-family:var(--head);font-weight:600;font-size:14px}
+.btn:hover{border-color:var(--node);color:var(--ink)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.fb{border-radius:10px;padding:11px 13px;font-size:14.5px;line-height:1.55}
+.fb.ok{background:var(--good-bg);border:1.5px solid var(--good);color:var(--good)}
+.fb.no{background:var(--bad-bg);border:1.5px solid var(--bad);color:var(--bad)}
+.fb.tip{background:var(--tint);border:1.5px solid var(--line);color:var(--muted)}
+.fb b{font-family:var(--head)}
+.sum{font-family:var(--head);font-size:19px;font-weight:800;color:var(--ink);font-variant-numeric:tabular-nums;margin-top:4px}
+.pathline{background:var(--panel);border:1.5px solid var(--line);border-radius:10px;padding:9px 12px;
+  font-size:15px;display:flex;gap:7px;flex-wrap:wrap;align-items:center;min-height:42px}
+.pathline .arrow{color:var(--faint)}
+.pathline .step{font-weight:600}
+.pathline .empty{color:var(--faint);font-style:italic}
+.km{background:var(--tint);border:1.5px solid var(--node);color:var(--node);border-radius:10px;
+  padding:9px 14px;font-family:var(--head);font-weight:800;font-size:18px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.slots{display:flex;flex-direction:column;gap:6px}
+.slot{display:flex;gap:9px;align-items:center;border:1.5px dashed var(--line);border-radius:10px;padding:8px 11px;font-size:13.5px}
+.slot .dist{font-family:var(--head);font-weight:800;font-variant-numeric:tabular-nums;color:var(--faint);min-width:54px}
+.slot .via{color:var(--faint);font-style:italic}
+.slot.got{border-style:solid;border-color:var(--node);background:var(--tint)}
+.slot.got .dist{color:var(--node)}
+.slot.got .via{color:var(--ink);font-style:normal}
+.slot.best.got{border-color:var(--accent)}
+.slot.best.got .dist{color:var(--accent)}
+.tag{font-family:var(--head);font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;
+  color:var(--accent);border:1.5px solid var(--accent);border-radius:999px;padding:1px 7px}
+.lv{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.lvb{border:1.5px solid var(--line);background:var(--panel);color:var(--muted);border-radius:999px;
+  padding:6px 13px;font-family:var(--head);font-size:13px;font-weight:600}
+.lvb.on{background:var(--node);border-color:var(--node);color:#fff}
+.lvb.done::after{content:' \2713';font-weight:800;color:var(--good)}
+.lvb.on.done::after{color:#cdf5e4}
+.task{display:flex;flex-direction:column;gap:3px;margin-bottom:10px}
+.task b{font-family:var(--head);font-size:16px}
+.task span{color:var(--muted);font-size:14px}
+.hint{color:var(--faint);font-size:13px;line-height:1.6;margin:10px 0 0}
+.foot{margin-top:18px;text-align:center}
+.linky{background:none;border:0;color:var(--faint);font-size:13px;text-decoration:underline;padding:4px}
+.linky:hover{color:var(--ink)}
+dialog{border:1.5px solid var(--line);border-radius:14px;background:var(--panel);color:var(--ink);
+  max-width:620px;width:calc(100% - 32px);padding:20px}
+dialog::backdrop{background:rgba(10,14,30,.55)}
+dialog h2{font-family:var(--head);font-size:21px;margin:0 0 10px}
+dialog h3{font-family:var(--head);font-size:13px;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin:16px 0 6px}
+dialog ul{margin:0;padding-left:20px;font-size:14px;line-height:1.7}
+dialog p{font-size:14px;color:var(--muted)}
+.ol{margin:0;padding-left:20px;font-size:15px;line-height:1.8}
+.ol li::marker{font-family:var(--head);font-weight:700;color:var(--node)}
+</style>
+
+  <section class="card" id="stage"></section>
+  <div class="foot">
+    <button class="linky" id="teachBtn">Pro učitele</button>
+  </div>
+</div>
+
+<dialog id="teach">
+  <h2>Pro učitele</h2>
+  <p>Appka pokrývá výkladovou část hodiny „Cesty v grafu“. Žák jde pěti kroky: co je cesta, odhadování délky náhodných tras, volné hledání všech pěti cest, čtyři výzvy a zadání druhého úkolu do PowerPointu. Samostatná práce vyjde zhruba na 25 minut.</p>
+  <h3>Odpovědi — hlavní mapa (Lipov → Rokytná)</h3>
+  <ul>
+    <li>55 km přes Dubany a Sedlec — nejkratší</li>
+    <li>60 km přes Bystřici a Sedlec</li>
+    <li>70 km přes Bystřici a Hrádek</li>
+    <li>80 km rovnou po silnici — jediná cesta bez zastávky, a přitom druhá nejdelší ze všech</li>
+    <li>115 km přes Dubany, Sedlec, Bystřici a Hrádek</li>
+  </ul>
+  <h3>Odpovědi — výzvy</h3>
+  <ul>
+    <li>Úroveň 2: pod 70 km se vejdou tři cesty, nejkratší je 65 km přes Lhotu a Vrbno.</li>
+    <li>Úroveň 3: jediné správné řešení je 55 km přes Újezd, Dolany a Trnavu. Dvě pasti po 57 km.</li>
+    <li>Úroveň 4: bez Borů vedou jen dvě cesty — 58 km přes Nivy a Doubí, 60 km přes Nivy a Ratibor.</li>
+  </ul>
+  <h3>Na co se ptát při obcházení</h3>
+  <ul>
+    <li>Proč sis vybral zrovna tudy? Existuje kratší?</li>
+    <li>Nejmíň zastávek má přímá silnice. Je to i nejkratší cesta?</li>
+    <li>Kam se dá z Dubanů dojet, když je Sedlec zavřený?</li>
+  </ul>
+  <div class="row" style="margin-top:18px">
+    <button class="go quiet" id="unlockAll">Odemknout všechny kroky</button>
+    <button class="btn" id="closeTeach">Zavřít</button>
+  </div>
+</dialog>
+
+<script>
+(function(){
+"use strict";
+var NS="http://www.w3.org/2000/svg", W=1000, H=560, PADX=95, PADY=55, RX=58, RY=30;
+var $=function(id){return document.getElementById(id)};
+
+/* ---------- mapy ---------- */
+var HLAVNI={
+  mesta:{"Lipov":[.08,.50],"Bystřice":[.30,.13],"Hrádek":[.70,.13],
+         "Rokytná":[.92,.50],"Sedlec":[.70,.87],"Dubany":[.30,.87]},
+  silnice:[["Lipov","Bystřice",20],["Bystřice","Hrádek",15],["Hrádek","Rokytná",35],
+           ["Rokytná","Sedlec",15],["Sedlec","Dubany",10],["Dubany","Lipov",30],
+           ["Lipov","Rokytná",80,.30],["Bystřice","Sedlec",25,.70]]
+};
+var VYZVY=[
+  {nazev:"1 · Jakákoliv cesta", ukol:"Dojeď z Lipova do Rokytné",
+   popis:"Je jedno kudy a za kolik. Hlavně dojeď do cíle.",
+   start:"Lipov", cil:"Rokytná", rezim:"libovolna", mapa:HLAVNI},
+  {nazev:"2 · Vejdi se do limitu", ukol:"Dojeď z Březí do Oseku pod 70 km",
+   popis:"Teď už na kilometrech záleží. Některé cesty se do limitu vejdou, jiné ne.",
+   start:"Březí", cil:"Osek", rezim:"limit", limit:70,
+   mapa:{mesta:{"Březí":[.07,.32],"Lhota":[.28,.74],"Kamenice":[.44,.16],
+                "Vrbno":[.62,.80],"Chotěboř":[.74,.36],"Osek":[.93,.62]},
+         silnice:[["Březí","Lhota",15],["Březí","Kamenice",25],["Lhota","Kamenice",18],
+                  ["Lhota","Vrbno",20],["Kamenice","Chotěboř",20],["Vrbno","Chotěboř",12],
+                  ["Vrbno","Osek",30],["Chotěboř","Osek",22]]}},
+  {nazev:"3 · Nejkratší cesta", ukol:"Najdi nejkratší cestu z Poříčí do Záhoří",
+   popis:"Kratší cesta než ta správná neexistuje. Zkoušej, dokud se netrefíš.",
+   start:"Poříčí", cil:"Záhoří", rezim:"nejkratsi",
+   mapa:{mesta:{"Poříčí":[.06,.46],"Újezd":[.27,.13],"Milín":[.27,.82],
+                "Dolany":[.51,.46],"Hvozd":[.72,.13],"Trnava":[.72,.84],"Záhoří":[.94,.48]},
+         silnice:[["Poříčí","Újezd",12],["Poříčí","Milín",18],["Újezd","Dolany",10],
+                  ["Milín","Dolany",14],["Újezd","Hvozd",26],["Milín","Trnava",22],
+                  ["Dolany","Hvozd",15],["Dolany","Trnava",16],["Hvozd","Záhoří",20],
+                  ["Trnava","Záhoří",17]]}},
+  {nazev:"4 · Objížďka", ukol:"Dojeď ze Lhoty do Strání — Bory jsou zavřené",
+   popis:"V Borech opravují silnice, projet se tudy nedá. Přes které město pojedeš?",
+   start:"Lhota", cil:"Strání", rezim:"libovolna", zavreno:"Bory",
+   mapa:{mesta:{"Lhota":[.07,.48],"Bory":[.34,.18],"Nivy":[.34,.80],
+                "Ratibor":[.62,.44],"Doubí":[.62,.92],"Strání":[.93,.50]},
+         silnice:[["Lhota","Bory",14],["Lhota","Nivy",20],["Bory","Ratibor",16],
+                  ["Nivy","Ratibor",18],["Nivy","Doubí",13],["Ratibor","Strání",22],
+                  ["Doubí","Strání",25],["Bory","Strání",45]]}}
+];
+
+/* ---------- graf ---------- */
+function sousedi(m,mesto){var o=[];m.silnice.forEach(function(s){
+  if(s[0]===mesto)o.push([s[1],s[2]]); else if(s[1]===mesto)o.push([s[0],s[2]]);}); return o;}
+function delka(m,a,b){var d=null;m.silnice.forEach(function(s){
+  if((s[0]===a&&s[1]===b)||(s[0]===b&&s[1]===a))d=s[2];}); return d;}
+function soucet(m,cesta){var t=0;for(var i=1;i<cesta.length;i++)t+=delka(m,cesta[i-1],cesta[i]);return t;}
+function vsechnyCesty(m,start,cil,zakaz){
+  var out=[];
+  (function go(u,vis,km,p){
+    if(zakaz&&u===zakaz)return;
+    if(u===cil){out.push({km:km,cesta:p.slice()});return;}
+    sousedi(m,u).forEach(function(s){ if(vis.indexOf(s[0])<0) go(s[0],vis.concat([s[0]]),km+s[1],p.concat([s[0]])); });
+  })(start,[start],0,[start]);
+  out.sort(function(a,b){return a.km-b.km});
+  return out;
+}
+function nejkratsiKm(m,start,cil,zakaz){var c=vsechnyCesty(m,start,cil,zakaz);return c.length?c[0].km:null;}
+
+/* ---------- vykreslení mapy ---------- */
+function mk(t,a){var e=document.createElementNS(NS,t);Object.keys(a).forEach(function(k){e.setAttribute(k,a[k])});return e;}
+function kresliMapu(host,m,o){
+  o=o||{};
+  var svg=mk("svg",{viewBox:"0 0 "+W+" "+H,"class":"map",role:"img","aria-label":"Mapa měst a silnic"});
+  var cesta=o.cesta||[], zav=o.zavreno||null;
+  function bod(k){var p=m.mesta[k];return [PADX+p[0]*(W-2*PADX), PADY+p[1]*(H-2*PADY)];}
+  function naCeste(a,b){for(var i=1;i<cesta.length;i++){
+    if((cesta[i-1]===a&&cesta[i]===b)||(cesta[i-1]===b&&cesta[i]===a))return true;} return false;}
+  var konec=cesta[cesta.length-1], dosah={};
+  if(o.klikaci&&konec)sousedi(m,konec).forEach(function(s){
+    if(s[0]!==zav&&cesta.indexOf(s[0])<0)dosah[s[0]]=1;});
+
+  m.silnice.forEach(function(s){
+    var a=bod(s[0]),b=bod(s[1]), dead=(s[0]===zav||s[1]===zav), used=naCeste(s[0],s[1]);
+    svg.appendChild(mk("line",{x1:a[0],y1:a[1],x2:b[0],y2:b[1],
+      "class":"edge"+(used?" used":"")+(dead?" dead":"")}));
+  });
+  m.silnice.forEach(function(s){
+    var a=bod(s[0]),b=bod(s[1]), dead=(s[0]===zav||s[1]===zav), used=naCeste(s[0],s[1]);
+    var t=(s[3]!=null)?s[3]:.5, mx=a[0]+(b[0]-a[0])*t, my=a[1]+(b[1]-a[1])*t;
+    svg.appendChild(mk("rect",{x:mx-19,y:my-13,width:38,height:26,"class":"ebg"+(used?" used":"")}));
+    var t=mk("text",{x:mx,y:my+5,"text-anchor":"middle","class":"elabel"+(used?" used":"")+(dead?" dead":"")});
+    t.textContent=String(s[2]); svg.appendChild(t);
+  });
+  Object.keys(m.mesta).forEach(function(k){
+    var p=bod(k), zavr=(k===zav), hot=o.klikaci&&!zavr;
+    var g=mk("g",{"class":"city"+(zavr?" closed":"")+(hot?" hot":"")+
+      (cesta.indexOf(k)>=0?" inpath":"")+(dosah[k]?" reach":""),
+      role:hot?"button":"img", tabindex:hot?0:-1, "aria-label":k+(zavr?" (zavřeno)":"")});
+    g.appendChild(mk("ellipse",{cx:p[0],cy:p[1],rx:RX,ry:RY}));
+    var lab=mk("text",{x:p[0],y:p[1]}); lab.textContent=k; g.appendChild(lab);
+    var fl=null;
+    if(zavr)fl="ZAVŘENO"; else if(o.start===k)fl="START"; else if(o.cil===k)fl="CÍL";
+    if(fl){var f=mk("text",{x:p[0],y:p[1]+RY+18,"class":"flag"+(zavr?" closedtag":"")});
+      f.textContent=fl; g.appendChild(f);}
+    if(hot&&o.onKlik){
+      g.addEventListener("click",function(){o.onKlik(k)});
+      g.addEventListener("keydown",function(e){if(e.key==="Enter"||e.key===" "){e.preventDefault();o.onKlik(k)}});
+    }
+    svg.appendChild(g);
+  });
+  host.innerHTML=""; host.appendChild(svg);
+}
+function mapBox(){var d=document.createElement("div");d.className="mapbox";return d;}
+
+/* ---------- skutecna mapa: stejnych 6 mest, ale v krajine ---------- */
+var SKUTECNA={
+  mesta:{"Lipov":[130,290],"Bystřice":[320,140],"Hrádek":[520,120],
+         "Rokytná":[810,250],"Sedlec":[650,395],"Dubany":[480,440]},
+  popisek:{"Lipov":[130,316],"Bystřice":[320,118],"Hrádek":[520,98],
+           "Rokytná":[810,276],"Sedlec":[650,421],"Dubany":[480,466]},
+  silnice:[
+    ["Lipov","Bystřice",20,"M130,290 Q188,196 320,140",.5],
+    ["Bystřice","Hrádek",15,"M320,140 Q415,94 520,120",.5],
+    ["Hrádek","Rokytná",35,"M520,120 C642,118 762,168 810,250",.55],
+    ["Rokytná","Sedlec",15,"M810,250 Q746,340 650,395",.5],
+    ["Sedlec","Dubany",10,"M650,395 Q566,426 480,440",.5],
+    ["Dubany","Lipov",30,"M480,440 C372,456 240,400 130,290",.52],
+    ["Bystřice","Sedlec",25,"M320,140 C402,212 462,292 562,346 Q612,373 650,395",.42],
+    ["Lipov","Rokytná",80,"M130,290 C140,426 206,514 336,537 C470,559 626,546 734,472 C802,426 820,340 810,250",.40]
+  ]
+};
+function kresliSkutecnou(host,o){
+  o=o||{};
+  var cesta=o.cesta||[];
+  function naCeste(a,b){for(var i=1;i<cesta.length;i++){
+    if((cesta[i-1]===a&&cesta[i]===b)||(cesta[i-1]===b&&cesta[i]===a))return true;} return false;}
+  var svg=mk("svg",{viewBox:"0 0 "+W+" "+H,"class":"map",role:"img",
+    "aria-label":"Krajinná mapa se šesti městy, lesy, rybníkem, vrchy a klikatými silnicemi"});
+  svg.appendChild(mk("rect",{x:0,y:0,width:W,height:H,"class":"ter-land"}));
+
+  [[190,116,44,30],[658,246,46,32],[884,396,42,30]].forEach(function(f){
+    svg.appendChild(mk("ellipse",{cx:f[0],cy:f[1],rx:f[2],ry:f[3],"class":"ter-les"}));
+    svg.appendChild(mk("ellipse",{cx:f[0]-27,cy:f[1]+11,rx:f[2]*.58,ry:f[3]*.68,"class":"ter-les"}));
+    svg.appendChild(mk("ellipse",{cx:f[0]+29,cy:f[1]+9,rx:f[2]*.54,ry:f[3]*.64,"class":"ter-les"}));
+  });
+  svg.appendChild(mk("ellipse",{cx:388,cy:328,rx:54,ry:33,"class":"ter-voda"}));
+  svg.appendChild(mk("path",{d:"M344,346 C304,390 266,418 220,442","class":"ter-reka"}));
+  [240,292,344,394].forEach(function(x,i){
+    var h=i%2?31:39;
+    svg.appendChild(mk("path",{d:"M"+(x-27)+",490 L"+x+","+(490-h)+" L"+(x+27)+",490 Z","class":"ter-vrch"}));
+  });
+  [[388,378,"Lipovský rybník"],[317,512,"Dubanské vrchy"],[884,438,"Rokytanský les"]].forEach(function(t){
+    var e=mk("text",{x:t[0],y:t[1],"class":"ter-name"}); e.textContent=t[2]; svg.appendChild(e);
+  });
+
+  var cary=[];
+  SKUTECNA.silnice.forEach(function(r){
+    var used=naCeste(r[0],r[1]);
+    var pth=mk("path",{d:r[3],"class":"road"+(used?" used":"")});
+    svg.appendChild(pth); cary.push([pth,r,used]);
+  });
+  Object.keys(SKUTECNA.mesta).forEach(function(k){
+    var p=SKUTECNA.mesta[k], lp=SKUTECNA.popisek[k], on=cesta.indexOf(k)>=0;
+    svg.appendChild(mk("circle",{cx:p[0],cy:p[1],r:8,"class":"dot"+(on?" on":"")}));
+    var t=mk("text",{x:lp[0],y:lp[1],"class":"tname"}); t.textContent=k; svg.appendChild(t);
+  });
+  svg.appendChild(mk("path",{d:"M62,52 L62,62 M62,57 L302,57 M302,52 L302,62","class":"scale"}));
+  var sc=mk("text",{x:182,y:46,"class":"scaletx","text-anchor":"middle"}); sc.textContent="20 km"; svg.appendChild(sc);
+
+  host.innerHTML=""; host.appendChild(svg);
+  cary.forEach(function(c){
+    var pth=c[0], r=c[1], used=c[2];
+    var pt=pth.getPointAtLength(pth.getTotalLength()*r[4]);
+    svg.appendChild(mk("rect",{x:pt.x-19,y:pt.y-13,width:38,height:26,"class":"ebg"+(used?" used":"")}));
+    var t=mk("text",{x:pt.x,y:pt.y+5,"text-anchor":"middle","class":"elabel"+(used?" used":"")});
+    t.textContent=String(r[2]); svg.appendChild(t);
+  });
+}
+
+/* ---------- stav ---------- */
+var S={krok:0, odemceno:1, mapaRez:"skutecna", odhad:{kolo:0, trefy:0, cesta:null, hotovo:false},
+       hledani:{cesta:[], nalezene:{}}, vyzvy:{i:0, cesta:[], hotovo:[false,false,false,false]}};
+var KROKY=["Mapa a plánek","Odhadni","Prozkoumej","Výzvy","Druhý úkol"];
+var POCET_ODHADU=5;
+var CESTY_HLAVNI=vsechnyCesty(HLAVNI,"Lipov","Rokytná",null);
+
+function odemkni(n){ if(n+1>S.odemceno)S.odemceno=n+1; }
+function jdi(n){ S.krok=n; kresli(); }
+
+function kresliKroky(){
+  var box=$("steps"); box.innerHTML="";
+  KROKY.forEach(function(t,i){
+    var b=document.createElement("button");
+    b.className="stp"+(i===S.krok?" on":"")+(i<S.odemceno-1?" done":"");
+    b.disabled=i>=S.odemceno;
+    b.innerHTML='<span class="n">'+(i+1)+'</span>';
+    b.appendChild(document.createTextNode(t));
+    b.addEventListener("click",function(){jdi(i)});
+    box.appendChild(b);
+  });
+}
+
+function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;}
+
+/* ---------- krok 1: co je cesta ---------- */
+function krok1(st){
+  st.appendChild(el("h2",null,"Od skutečné mapy k plánku"));
+  st.appendChild(el("p","lead","Šest měst a osm silnic mezi nimi. Nejdřív tak, jak to vypadá v krajině, pak tak, jak si to překreslíme, abychom se v tom vyznali. Oranžová cesta je na obou mapách stejná."));
+  var tg=el("div","toggle");
+  [["skutecna","Skutečná mapa"],["planek","Plánek"]].forEach(function(x){
+    var b=el("button","tg"+(S.mapaRez===x[0]?" on":""),x[1]);
+    b.addEventListener("click",function(){S.mapaRez=x[0];kresli()});
+    tg.appendChild(b);
+  });
+  st.appendChild(tg);
+  var sp=el("div","split"), mb=mapBox(), side=el("div","side");
+  var ukazka=["Lipov","Bystřice","Sedlec","Rokytná"];
+  if(S.mapaRez==="skutecna")kresliSkutecnou(mb,{cesta:ukazka});
+  else kresliMapu(mb,HLAVNI,{cesta:ukazka});
+
+  var b1=el("div","box hi"); b1.appendChild(el("h3",null,"Oranžová cesta"));
+  b1.appendChild(el("p","ask","Lipov → Bystřice → Sedlec → Rokytná"));
+  b1.appendChild(el("div","sum","20 + 25 + 15 = 60 km"));
+  var pz=el("p",null,"Délku cesty spočítáš tak, že sečteš čísla na silnicích, po kterých jsi jel. Na obou mapách vyjde stejně.");
+  pz.style.cssText="margin:8px 0 0;font-size:13.5px;color:var(--muted)"; b1.appendChild(pz);
+
+  var b2=el("div","box"); b2.appendChild(el("h3",null,"Co plánek udělal"));
+  var two=el("div","two");
+  var l=el("div"), r=el("div");
+  l.appendChild(el("h4",null,"Vyhodil")); r.appendChild(el("h4",null,"Nechal"));
+  l.querySelector("h4").style.color="var(--bad)"; r.querySelector("h4").style.color="var(--node)";
+  var ua=document.createElement("ul"), ub=document.createElement("ul");
+  ["zatáčky a tvar silnic","les, rybník a vrchy","kde co ve skutečnosti leží"].forEach(function(t){
+    var li=document.createElement("li"); li.textContent=t; ua.appendChild(li);});
+  ["která města existují","které silnice je spojují","kolik kilometrů měří"].forEach(function(t){
+    var li=document.createElement("li"); li.textContent=t; ub.appendChild(li);});
+  l.appendChild(ua); r.appendChild(ub); two.appendChild(l); two.appendChild(r); b2.appendChild(two);
+
+  var b3=el("div","box"); b3.appendChild(el("h3",null,"Pozor na jednu věc"));
+  var p3=el("p",null,"Z Lipova do Rokytné vede i jediná silnice bez jediné zastávky — ta jižní, co se klikatí kolem Dubanských vrchů. Právě proto měří 80 km a je ze všech cest nejdelší. Na plánku je z ní rovná čára, takže to na ní nepoznáš. Rozhodují jedině čísla.");
+  p3.style.cssText="margin:0;font-size:14px;color:var(--muted)"; b3.appendChild(p3);
+
+  var go=el("button","go","Jdu odhadovat →");
+  go.addEventListener("click",function(){ odemkni(1); jdi(1); });
+  side.appendChild(b1); side.appendChild(b2); side.appendChild(b3); side.appendChild(go);
+  sp.appendChild(mb); sp.appendChild(side); st.appendChild(sp);
+}
+
+/* ---------- krok 2: odhadni ---------- */
+function nahodnaCesta(){
+  /* 2 az 3 silnice, bez 80km zkratky Lipov-Rokytna a se souctem do 100 km,
+     aby scitani zustalo v rozsahu patych trid */
+  var klice=Object.keys(HLAVNI.mesta), pokus=0, posl=S.odhad.cesta?S.odhad.cesta.join(">"):"";
+  function zkratka(a,b){return (a==="Lipov"&&b==="Rokytná")||(a==="Rokytná"&&b==="Lipov")}
+  while(pokus++<400){
+    var u=klice[Math.floor(Math.random()*klice.length)];
+    var c=[u], kroku=2+Math.floor(Math.random()*2);
+    for(var i=0;i<kroku;i++){
+      var kon=c[c.length-1];
+      var moz=sousedi(HLAVNI,kon).filter(function(s){
+        return c.indexOf(s[0])<0 && !zkratka(kon,s[0]);
+      });
+      if(!moz.length)break;
+      c.push(moz[Math.floor(Math.random()*moz.length)][0]);
+    }
+    if(c.length>=3 && soucet(HLAVNI,c)<=100 && c.join(">")!==posl) return c;
+  }
+  return ["Lipov","Bystřice","Sedlec"];
+}
+function krok2(st){
+  var O=S.odhad;
+  if(!O.cesta)O.cesta=nahodnaCesta();
+  st.appendChild(el("h2",null,"Odhadni, jak je cesta dlouhá"));
+  st.appendChild(el("p","lead","Oranžová trasa na mapě se pokaždé změní. Sečti čísla na silnicích a napiš, kolik kilometrů měří."));
+  var sp=el("div","split"), mb=mapBox(), side=el("div","side");
+  kresliMapu(mb,HLAVNI,{cesta:O.cesta});
+
+  var b=el("div","box hi");
+  b.appendChild(el("h3",null,"Kolo "+Math.min(O.kolo+1,POCET_ODHADU)+" z "+POCET_ODHADU+" · trefy "+O.trefy));
+  b.appendChild(el("p","ask",O.cesta.join(" → ")));
+  if(!O.hotovo){
+    var row=el("div","guessrow");
+    var inp=document.createElement("input");
+    inp.type="number"; inp.id="guess"; inp.min="0"; inp.placeholder="km";
+    inp.setAttribute("aria-label","Tvůj odhad v kilometrech");
+    var ok=el("button","go","Potvrdit");
+    row.appendChild(inp); row.appendChild(ok); b.appendChild(row);
+    var posli=function(){
+      var v=parseInt(inp.value,10);
+      if(isNaN(v)){ inp.focus(); return; }
+      var spravne=soucet(HLAVNI,O.cesta);
+      var kusy=[]; for(var i=1;i<O.cesta.length;i++)kusy.push(delka(HLAVNI,O.cesta[i-1],O.cesta[i]));
+      var fb=el("div","fb "+(v===spravne?"ok":"no"));
+      fb.innerHTML=(v===spravne?"<b>Trefa!</b> ":"<b>Mimo.</b> Správně je "+spravne+" km. ")+
+        kusy.join(" + ")+" = "+spravne+" km";
+      b.appendChild(fb);
+      if(v===spravne)O.trefy++;
+      O.kolo++;
+      ok.disabled=true; inp.disabled=true;
+      var dal=el("button","go quiet", O.kolo>=POCET_ODHADU?"Hotovo — odemknout mapu →":"Další trasa →");
+      dal.style.marginTop="10px";
+      dal.addEventListener("click",function(){
+        if(O.kolo>=POCET_ODHADU){ O.hotovo=true; odemkni(2); jdi(2); }
+        else { O.cesta=nahodnaCesta(); kresli(); }
+      });
+      b.appendChild(dal); dal.focus();
+    };
+    ok.addEventListener("click",posli);
+    inp.addEventListener("keydown",function(e){if(e.key==="Enter"){e.preventDefault();posli()}});
+    setTimeout(function(){inp.focus()},40);
+  }
+  side.appendChild(b);
+  var tip=el("div","box"); tip.appendChild(el("h3",null,"Nápověda"));
+  var tp=el("p",null,"Čísla jsou jen na silnicích, po kterých oranžová trasa opravdu jede. Sčítej je popořadě, jak za sebou jdou.");
+  tp.style.cssText="margin:0;font-size:14px;color:var(--muted)"; tip.appendChild(tp);
+  side.appendChild(tip);
+  sp.appendChild(mb); sp.appendChild(side); st.appendChild(sp);
+}
+
+/* ---------- krok 3: prozkoumej ---------- */
+function krok3(st){
+  var P=S.hledani, pocet=Object.keys(P.nalezene).length;
+  st.appendChild(el("h2",null,"Najdi všech pět cest z Lipova do Rokytné"));
+  st.appendChild(el("p","lead","Teď klikáš sám. Začni v Lipově a klikej na města, do kterých vede silnice. Každá nová cesta, kterou dojedeš do Rokytné, se zapíše do seznamu."));
+  var sp=el("div","split"), mb=mapBox(), side=el("div","side");
+
+  var prekresli=function(){
+    kresliMapu(mb,HLAVNI,{cesta:P.cesta,klikaci:true,start:"Lipov",cil:"Rokytná",onKlik:klikni});
+  };
+  function klikni(m){
+    if(!P.cesta.length){ if(m==="Lipov"){P.cesta=["Lipov"];kresli();} return; }
+    var konec=P.cesta[P.cesta.length-1];
+    if(m===konec){ if(P.cesta.length>1)P.cesta.pop(); kresli(); return; }
+    if(delka(HLAVNI,konec,m)===null||P.cesta.indexOf(m)>=0) return;
+    P.cesta.push(m);
+    if(m==="Rokytná"){ P.nalezene[P.cesta.join(">")]=soucet(HLAVNI,P.cesta); }
+    kresli();
+  }
+  prekresli();
+
+  var pl=el("div","pathline");
+  if(!P.cesta.length)pl.appendChild(el("span","empty","Klikni na Lipov a vyjeď."));
+  else P.cesta.forEach(function(m,i){
+    if(i)pl.appendChild(el("span","arrow","→"));
+    pl.appendChild(el("span","step",m));
+  });
+  var row=el("div","row");
+  row.appendChild(pl);
+  var kmEl=el("div","km",soucet(HLAVNI,P.cesta)+" km"); row.appendChild(kmEl);
+  var znovu=el("button","btn","Znovu");
+  znovu.addEventListener("click",function(){P.cesta=[];kresli()});
+  row.appendChild(znovu);
+
+  var b=el("div","box"+(pocet===CESTY_HLAVNI.length?" hi":""));
+  b.appendChild(el("h3",null,"Nalezené cesty — "+pocet+" z "+CESTY_HLAVNI.length));
+  var slots=el("div","slots");
+  CESTY_HLAVNI.forEach(function(c,i){
+    var klic=c.cesta.join(">"), mam=P.nalezene[klic]!=null;
+    var s=el("div","slot"+(mam?" got":"")+(i===0?" best":""));
+    s.appendChild(el("span","dist",mam?c.km+" km":"??? km"));
+    s.appendChild(el("span","via",mam?c.cesta.slice(1,-1).join(", ")||"rovnou po silnici":"zatím neobjevená"));
+    if(i===0&&mam)s.appendChild(el("span","tag","nejkratší"));
+    slots.appendChild(s);
+  });
+  b.appendChild(slots);
+  side.appendChild(b);
+
+  if(pocet===CESTY_HLAVNI.length){
+    var fb=el("div","fb ok");
+    fb.innerHTML="<b>Všech pět!</b> Nejkratší je 55 km přes Dubany a Sedlec. A všimni si: jediná cesta bez zastávky — rovnou do Rokytné — je ze všech nejdelší.";
+    side.appendChild(fb);
+  } else if(pocet>=1){
+    var fb2=el("div","fb tip");
+    fb2.innerHTML="Zkus vyjet z Lipova jiným směrem. Jedna z cest se dokonce vrací zpátky přes půl mapy.";
+    side.appendChild(fb2);
+  }
+  var dal=el("button","go","Na výzvy →");
+  dal.disabled=pocet<CESTY_HLAVNI.length;
+  dal.addEventListener("click",function(){odemkni(3);jdi(3)});
+  side.appendChild(dal);
+  if(pocet<CESTY_HLAVNI.length){
+    var pr=el("button","btn","Přeskočit na výzvy");
+    pr.addEventListener("click",function(){odemkni(3);jdi(3)});
+    side.appendChild(pr);
+  }
+
+  var left=el("div",null); left.style.minWidth="0";
+  left.appendChild(mb); left.appendChild(row);
+  row.style.marginTop="10px";
+  sp.appendChild(left); sp.appendChild(side); st.appendChild(sp);
+}
+
+/* ---------- krok 4: výzvy ---------- */
+function krok4(st){
+  var V=S.vyzvy, lv=VYZVY[V.i], m=lv.mapa;
+  st.appendChild(el("h2",null,"Čtyři výzvy"));
+  var tabs=el("div","lv");
+  VYZVY.forEach(function(x,i){
+    var b=el("button","lvb"+(i===V.i?" on":"")+(V.hotovo[i]?" done":""),x.nazev);
+    b.addEventListener("click",function(){V.i=i;V.cesta=[];kresli()});
+    tabs.appendChild(b);
+  });
+  st.appendChild(tabs);
+  var task=el("div","task");
+  task.appendChild(el("b",null,lv.ukol));
+  task.appendChild(el("span",null,lv.popis));
+  st.appendChild(task);
+
+  var sp=el("div","split"), mb=mapBox(), side=el("div","side");
+  function klikni(k){
+    if(!V.cesta.length){ if(k===lv.start){V.cesta=[k];kresli();} return; }
+    var konec=V.cesta[V.cesta.length-1];
+    if(k===konec){ if(V.cesta.length>1)V.cesta.pop(); kresli(); return; }
+    if(delka(m,konec,k)===null||V.cesta.indexOf(k)>=0||k===lv.zavreno) return;
+    V.cesta.push(k); kresli();
+  }
+  kresliMapu(mb,m,{cesta:V.cesta,klikaci:true,start:lv.start,cil:lv.cil,zavreno:lv.zavreno,onKlik:klikni});
+
+  var pl=el("div","pathline");
+  if(!V.cesta.length)pl.appendChild(el("span","empty","Klikni na město označené START."));
+  else V.cesta.forEach(function(k,i){
+    if(i)pl.appendChild(el("span","arrow","→"));
+    pl.appendChild(el("span","step",k));
+  });
+  var row=el("div","row"); row.style.marginTop="10px";
+  row.appendChild(pl);
+  row.appendChild(el("div","km",soucet(m,V.cesta)+" km"));
+  var zn=el("button","btn","Znovu"); zn.addEventListener("click",function(){V.cesta=[];kresli()});
+  row.appendChild(zn);
+
+  var km=soucet(m,V.cesta), hotov=V.cesta[V.cesta.length-1]===lv.cil;
+  if(hotov){
+    var fb, ok=false;
+    if(lv.rezim==="libovolna"){ ok=true;
+      fb=el("div","fb ok"); fb.innerHTML="<b>Dojel jsi!</b> Cesta měří "+km+" km.";
+    } else if(lv.rezim==="limit"){
+      ok=km<lv.limit; fb=el("div","fb "+(ok?"ok":"no"));
+      fb.innerHTML=ok?"<b>Vešel ses!</b> "+km+" km, limit byl "+lv.limit+" km."
+        :"<b>Moc dlouhá cesta.</b> Máš "+km+" km, limit je "+lv.limit+" km. Zkus to jinudy.";
+    } else {
+      var min=nejkratsiKm(m,lv.start,lv.cil,lv.zavreno);
+      ok=(km===min); fb=el("div","fb "+(ok?"ok":"no"));
+      fb.innerHTML=ok?"<b>To je ta nejkratší!</b> "+km+" km — kratší cesta neexistuje."
+        :"<b>Dojel jsi za "+km+" km, ale kratší cesta existuje.</b> Zkus jinou trasu.";
+    }
+    if(ok)V.hotovo[V.i]=true;
+    side.appendChild(fb);
+    if(ok&&V.i<VYZVY.length-1){
+      var d=el("button","go","Další výzva →");
+      d.addEventListener("click",function(){V.i++;V.cesta=[];kresli()});
+      side.appendChild(d);
+    }
+    if(ok&&V.i===VYZVY.length-1){
+      var d2=el("button","go","Na druhý úkol →");
+      d2.addEventListener("click",function(){odemkni(4);jdi(4)});
+      side.appendChild(d2);
+    }
+  } else {
+    var b=el("div","box"); b.appendChild(el("h3",null,"Jak se to ovládá"));
+    var p=el("p",null,"Klikej na sousední města. Posledním klikem na město se vrátíš o krok zpět, tlačítkem Znovu vymažeš celou cestu.");
+    p.style.cssText="margin:0;font-size:14px;color:var(--muted)"; b.appendChild(p);
+    side.appendChild(b);
+  }
+  var preskoc=el("button","btn","Přeskočit na druhý úkol");
+  preskoc.addEventListener("click",function(){odemkni(4);jdi(4)});
+  side.appendChild(preskoc);
+
+  var left=el("div",null); left.style.minWidth="0";
+  left.appendChild(mb); left.appendChild(row);
+  sp.appendChild(left); sp.appendChild(side); st.appendChild(sp);
+}
+
+/* ---------- krok 5: druhý úkol ---------- */
+function krok5(st){
+  st.appendChild(el("h2",null,"Druhý úkol: postav graf podle popisu"));
+  st.appendChild(el("p","lead","Otoč to naopak. Tentokrát graf nečteš, ale podle textu ho kreslíš v PowerPointu online."));
+  var sp=el("div","split"), left=el("div","box hi"), side=el("div","side");
+  left.appendChild(el("h3",null,"Popis ostrova"));
+  var vety=["Na ostrově je pět vesnic: Doubrava, Luhy, Skalka, Zátoka a Rybníky.",
+    "Z Doubravy vede cesta do Luhů a do Skalky.",
+    "Luhy jsou spojené se Zátokou.",
+    "Ze Skalky se dá dojít do Zátoky i k Rybníkům.",
+    "Zátoka je spojená s Rybníky."];
+  var ul=document.createElement("ul"); ul.className="ol";
+  vety.forEach(function(v,i){var li=document.createElement("li");li.textContent=v;
+    if(i===0)li.style.fontWeight="700"; ul.appendChild(li);});
+  left.appendChild(ul);
+  var k=el("div","fb tip"); k.style.marginTop="12px";
+  k.innerHTML="<b>Kontrolní otázka:</b> Dá se dostat z Doubravy k Rybníkům? Kudy — a přes kolik čar musíš projít? Odpověď napiš do textového pole pod obrázek.";
+  left.appendChild(k);
+
+  var b=el("div","box"); b.appendChild(el("h3",null,"Co odevzdáváš"));
+  var ol=document.createElement("ul"); ol.className="ol"; ol.style.fontSize="14px";
+  ["PowerPoint online, nový soubor","název 5A_Prijmeni_Ostrov","do složky 04 Modelování",
+   "pět kruhů a šest čar","odevzdat přes zadání v Teams"].forEach(function(t){
+    var li=document.createElement("li"); li.textContent=t; ol.appendChild(li);});
+  b.appendChild(ol);
+  side.appendChild(b);
+  var sh=el("div","box"); sh.appendChild(el("h3",null,"Co sis odnesl"));
+  var ul2=document.createElement("ul"); ul2.className="ol"; ul2.style.fontSize="14px";
+  ["Délka cesty je součet čísel na hranách.","Mezi dvěma městy vede skoro vždycky víc cest.",
+   "Nejkratší cesta nemusí být ta přímá.","Když je zavřeno, hledám objížďku."].forEach(function(t){
+    var li=document.createElement("li"); li.textContent=t; ul2.appendChild(li);});
+  sh.appendChild(ul2);
+  side.appendChild(sh);
+  sp.appendChild(left); sp.appendChild(side); st.appendChild(sp);
+}
+
+/* ---------- render ---------- */
+function kresli(){
+  kresliKroky();
+  var st=$("stage"); st.innerHTML="";
+  [krok1,krok2,krok3,krok4,krok5][S.krok](st);
+}
+$("teachBtn").addEventListener("click",function(){$("teach").showModal()});
+$("closeTeach").addEventListener("click",function(){$("teach").close()});
+$("unlockAll").addEventListener("click",function(){S.odemceno=KROKY.length;$("teach").close();kresli()});
+kresli();
+})();
+</script>
+</body>
+</html>
+
+</body></html>
